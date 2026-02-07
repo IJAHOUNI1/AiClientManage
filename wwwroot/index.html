@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Client Manager Dashboard</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<h1>AI Client Manager</h1>
+
+<h2>Search / Filter</h2>
+<input type="text" id="searchName" placeholder="Name">
+<input type="text" id="searchCompany" placeholder="Company">
+<input type="text" id="searchKeyword" placeholder="Keyword">
+<select id="searchPriority">
+    <option value="">All Priorities</option>
+    <option value="High">High</option>
+    <option value="Medium">Medium</option>
+    <option value="Low">Low</option>
+</select>
+<button onclick="searchClients()">Search</button>
+<button onclick="loadDashboard()">Refresh Dashboard</button>
+
+<h2>Add / Update Client</h2>
+<form id="clientForm">
+    <input type="hidden" id="clientId">
+    <input type="text" id="name" placeholder="Name" required><br>
+    <input type="email" id="email" placeholder="Email" required><br>
+    <input type="text" id="phone" placeholder="Phone"><br>
+    <input type="text" id="company" placeholder="Company"><br>
+    <textarea id="notes" placeholder="Notes"></textarea><br>
+    <button type="submit">Save Client</button>
+</form>
+
+<h2>Clients List</h2>
+<table id="clientsTable">
+<thead>
+<tr>
+<th>Name</th>
+<th>Email</th>
+<th>Phone</th>
+<th>Company</th>
+<th>Priority</th>
+<th>Summary</th>
+<th>Keywords</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+
+<h2>Dashboard</h2>
+<div class="dashboard-metrics">
+    <div class="card">Total Clients: <span id="totalClients"></span></div>
+    <div class="card high">High Priority: <span id="highClients"></span></div>
+    <div class="card medium">Medium Priority: <span id="mediumClients"></span></div>
+    <div class="card low">Low Priority: <span id="lowClients"></span></div>
+</div>
+
+<div class="charts">
+    <canvas id="priorityChart" width="400" height="200"></canvas>
+    <canvas id="keywordsChart" width="400" height="200"></canvas>
+</div>
+
+<h3>Top Companies</h3>
+<table id="companiesTable">
+<thead>
+<tr><th>Company</th><th>Client Count</th></tr>
+</thead>
+<tbody></tbody>
+</table>
+
+<h3>High Priority Clients</h3>
+<div id="highPriorityClients" class="client-cards"></div>
+
+<script>
+const apiUrl = '/api/clients';
+
+// Table display
+function displayClients(clients){
+    const tbody = document.querySelector('#clientsTable tbody');
+    tbody.innerHTML = '';
+    clients.forEach(c=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${c.name}</td>
+            <td>${c.email}</td>
+            <td>${c.phone}</td>
+            <td>${c.company}</td>
+            <td>${c.priority}</td>
+            <td>${c.summary}</td>
+            <td>${c.keywords.join(", ")}</td>
+            <td>
+                <button onclick="editClient('${c.id}')">Edit</button>
+                <button onclick="deleteClient('${c.id}')">Delete</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// Fetch all
+async function fetchClients(){
+    const res = await fetch(apiUrl);
+    const clients = await res.json();
+    displayClients(clients);
+}
+
+// Search
+async function searchClients(){
+    const name = document.getElementById('searchName').value;
+    const company = document.getElementById('searchCompany').value;
+    const keyword = document.getElementById('searchKeyword').value;
+    const priority = document.getElementById('searchPriority').value;
+
+    const query = new URLSearchParams({name, company, keyword, priority}).toString();
+    const res = await fetch(`/api/clients/search?${query}`);
+    const clients = await res.json();
+    displayClients(clients);
+}
+
+// Add / Update
+document.getElementById('clientForm').addEventListener('submit', async e=>{
+    e.preventDefault();
+    const id = document.getElementById('clientId').value;
+    const client = {
+        name: document.getElementById('name').value,
+        email: document.getElementById('email').value,
+        phone: document.getElementById('phone').value,
+        company: document.getElementById('company').value,
+        notes: document.getElementById('notes').value
+    };
+    if(id){
+        await fetch(`${apiUrl}/${id}`, {
+            method:'PUT',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(client)
+        });
+    }else{
+        await fetch(apiUrl,{
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(client)
+        });
+    }
+    document.getElementById('clientForm').reset();
+    fetchClients();
+    loadDashboard();
+});
+
+// Edit
+async function editClient(id){
+    const res = await fetch(apiUrl);
+    const clients = await res.json();
+    const client = clients.find(c=>c.id===id);
+    document.getElementById('clientId').value = client.id;
+    document.getElementById('name').value = client.name;
+    document.getElementById('email').value = client.email;
+    document.getElementById('phone').value = client.phone;
+    document.getElementById('company').value = client.company;
+    document.getElementById('notes').value = client.notes;
+}
+
+// Delete
+async function deleteClient(id){
+    if(confirm('Are you sure?')){
+        await fetch(`${apiUrl}/${id}`, {method:'DELETE'});
+        fetchClients();
+        loadDashboard();
+    }
+}
+
+// Dashboard
+async function loadDashboard(){
+    const res = await fetch(apiUrl);
+    const clients = await res.json();
+
+    // Metrics
+    document.getElementById('totalClients').textContent = clients.length;
+    document.getElementById('highClients').textContent = clients.filter(c=>c.priority==='High').length;
+    document.getElementById('mediumClients').textContent = clients.filter(c=>c.priority==='Medium').length;
+    document.getElementById('lowClients').textContent = clients.filter(c=>c.priority==='Low').length;
+
+    // Priority Pie Chart
+    const priorityData = {
+        labels:['High','Medium','Low'],
+        datasets:[{
+            data:[
+                clients.filter(c=>c.priority==='High').length,
+                clients.filter(c=>c.priority==='Medium').length,
+                clients.filter(c=>c.priority==='Low').length
+            ],
+            backgroundColor:['#ff6b6b','#ffa500','#4caf50']
+        }]
+    };
+    new Chart(document.getElementById('priorityChart'),{type:'pie',data:priorityData});
+
+    // Keyword Frequency
+    const keywordCounts = {};
+    clients.forEach(c=>c.keywords.forEach(k=>{
+        if(!keywordCounts[k]) keywordCounts[k]=0;
+        keywordCounts[k]++;
+    }));
+    new Chart(document.getElementById('keywordsChart'),{
+        type:'bar',
+        data:{labels:Object.keys(keywordCounts),datasets:[{label:'Keyword Frequency',data:Object.values(keywordCounts),backgroundColor:'blue'}]},
+        options:{}
+    });
+
+    // Top Companies
+    const companyCounts = {};
+    clients.forEach(c=>{ if(!companyCounts[c.company]) companyCounts[c.company]=0; companyCounts[c.company]++; });
+    const tbody = document.querySelector('#companiesTable tbody');
+    tbody.innerHTML='';
+    Object.entries(companyCounts).sort((a,b)=>b[1]-a[1]).forEach(([company,count])=>{
+        const tr=document.createElement('tr');
+        tr.innerHTML=`<td>${company}</td><td>${count}</td>`;
+        tbody.appendChild(tr);
+    });
+
+    
+}
+
+// Initial load
+fetchClients();
+loadDashboard();
+</script>
+</body>
+</html>
